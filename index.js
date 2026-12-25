@@ -134,6 +134,14 @@ const updateCanvasQR = async (canvas) => {
 	drawImageToCanvas(ctx, qrImg, false);
 };
 
+const updateCanvas = (canvas) => {
+	const activeTab = $("#nav-tab .active").id;
+	if (activeTab === "nav-text-tab") updateCanvasText(canvas);
+	else if (activeTab === "nav-barcode-tab") updateCanvasBarcode(canvas);
+	else if (activeTab === "nav-image-tab") updateCanvasImage(canvas);
+	else if (activeTab === "nav-qr-tab") updateCanvasQR(canvas);
+};
+
 const handleError = (err) => {
 	console.error(err);
 
@@ -145,15 +153,14 @@ const handleError = (err) => {
 document.addEventListener("DOMContentLoaded", function () {
 	const canvas = document.querySelector("#canvas");
 
-	document.addEventListener("shown.bs.tab", (e) => {
-		if (e.target.id === "nav-text-tab") updateCanvasText(canvas);
-		else if (e.target.id === "nav-barcode-tab") updateCanvasBarcode(canvas);
-		else if (e.target.id === "nav-image-tab") updateCanvasImage(canvas);
-		else if (e.target.id === "nav-qr-tab") updateCanvasQR(canvas);
-	});
+	document.addEventListener("shown.bs.tab", () => updateCanvas(canvas));
 
 	$all("#inputWidth, #inputHeight").forEach((e) =>
-		e.addEventListener("input", () => updateLabelSize(canvas))
+		e.addEventListener("input", () => {
+			updateLabelSize(canvas);
+			// Resizing a canvas clears it
+			updateCanvas(canvas);
+		})
 	);
 	updateLabelSize(canvas);
 
