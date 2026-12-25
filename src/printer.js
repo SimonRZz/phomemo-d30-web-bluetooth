@@ -1,3 +1,7 @@
+import { withTimeout } from "./connection.js";
+
+const WRITE_TIMEOUT_MS = 10000;
+
 // Seems to work best with 128 bytes
 const PACKET_SIZE_BYTES = 128;
 
@@ -28,8 +32,7 @@ const END_DATA = new Uint8Array([0x1b, 0x64, 0x00]);
 
 /**
  * Determines a given pixel to be either black (1, print) or white (0, don't print).
- * Uses weighted grayscale luminance so that colored pixels (e.g. emojis) are
- * correctly classified as dark or light instead of always being treated as white.
+ * Everything that isn't near-white is printed, so that colored pixels (e.g. emojis) show up.
  *
  * @param {HTMLCanvasElement} canvas the canvas you're printing
  * @param {Uint8Array} imageData the image data to check
@@ -48,7 +51,7 @@ const getWhitePixel = (canvas, imageData, x, y) => {
 	// Checking all channels > 240 (rather than luminance) correctly handles
 	// saturated colors like yellow ⚡ that have high luminance but should print.
 	if (alpha < 128) return 0;
-	return (red > 240 && green > 240 && blue > 240) ? 0 : 1;
+	return red > 240 && green > 240 && blue > 240 ? 0 : 1;
 };
 
 /**
@@ -92,16 +95,16 @@ const getPrintData = (canvas) => {
  */
 export const printCanvas = async (characteristic, canvas) => {
 	const data = getPrintData(canvas);
+	const write = (bytes) =>
+		withTimeout(characteristic.writeValueWithResponse(bytes), WRITE_TIMEOUT_MS, "Printing");
 
-	await characteristic.writeValueWithResponse(
-		HEADER_DATA(canvas.width / 8, data.length / (canvas.width / 8))
-	);
+	await write(HEADER_DATA(canvas.width / 8, data.length / (canvas.width / 8)));
 
 	for (let i = 0; i < data.length; i += PACKET_SIZE_BYTES) {
-		await characteristic.writeValueWithResponse(data.slice(i, i + PACKET_SIZE_BYTES));
+		await write(data.slice(i, i + PACKET_SIZE_BYTES));
 		console.log(`Sent ${Math.min(i + PACKET_SIZE_BYTES, data.length)}/${data.length} bytes`);
 	}
 
 	console.log(`Sent ${data.length}/${data.length} bytes (done)`);
-	await characteristic.writeValueWithResponse(END_DATA);
+	await write(END_DATA);
 };

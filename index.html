@@ -22,6 +22,12 @@
 	<body>
 		<div class="container my-4">
 			<h1>Phomemo D30 Web Bluetooth</h1>
+
+			<div class="alert alert-warning" id="unsupportedWarning" hidden>
+				<strong>This browser cannot print.</strong> Web Bluetooth is required, and this browser
+				does not support it. Use Chrome, Edge or Opera on macOS, Windows, Linux or Android.
+				Safari and Firefox do not support it. On iPhone and iPad, try the Bluefy browser.
+			</div>
 			<nav class="mb-3">
 				<div class="nav nav-tabs" id="nav-tab" role="tablist">
 					<button
@@ -175,7 +181,7 @@
 			</form>
 		</div>
 
-		<div class="toast-container position-fixed bottom-0 start-0 p-3">
+		<div class="toast-container position-fixed bottom-0 end-0 p-3">
 			<div
 				id="errorToast"
 				class="toast align-items-center text-bg-danger border-0"
