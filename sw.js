@@ -1,4 +1,4 @@
-const CACHE = "phomemo-d30-v1";
+const CACHE = "phomemo-d30-v2";
 
 // Resolve paths relative to the SW's own location so the app works both on
 // localhost (/) and on GitHub Pages (/phomemo-d30-web-bluetooth/).
@@ -10,6 +10,7 @@ const LOCAL_ASSETS = [
 	BASE + "index.html",
 	BASE + "index.js",
 	BASE + "index.css",
+	BASE + "src/connection.js",
 	BASE + "src/printer.js",
 	BASE + "manifest.json",
 	BASE + "icon.svg",
@@ -27,9 +28,13 @@ const CDN_ASSETS = [
 
 self.addEventListener("install", (event) => {
 	event.waitUntil(
-		caches
-			.open(CACHE)
-			.then((cache) => cache.addAll([...LOCAL_ASSETS, ...CDN_ASSETS]))
+		caches.open(CACHE).then((cache) =>
+			cache.addAll([
+				// Bypass the HTTP cache, so that no outdated files are stored
+				...LOCAL_ASSETS.map((url) => new Request(url, { cache: "reload" })),
+				...CDN_ASSETS,
+			])
+		)
 	);
 	// Activate immediately without waiting for existing tabs to close
 	self.skipWaiting();
@@ -40,21 +45,34 @@ self.addEventListener("activate", (event) => {
 	event.waitUntil(
 		caches
 			.keys()
-			.then((keys) =>
-				Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))
-			)
+			.then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
 	);
 	self.clients.claim();
 });
+
+// Always prefer the deployed version, and only use the cache while offline
+const networkFirst = async (request) => {
+	try {
+		const response = await fetch(request, { cache: "no-cache" });
+		if (response.ok) {
+			const cache = await caches.open(CACHE);
+			await cache.put(request, response.clone());
+		}
+		return response;
+	} catch (err) {
+		const cached = await caches.match(request);
+		if (cached) return cached;
+		throw err;
+	}
+};
+
+// CDN URLs contain a version, so their content never changes
+const cacheFirst = async (request) => (await caches.match(request)) ?? fetch(request);
 
 self.addEventListener("fetch", (event) => {
 	// Only handle GET requests
 	if (event.request.method !== "GET") return;
 
-	event.respondWith(
-		caches.match(event.request).then((cached) => {
-			// Serve from cache, fall back to network
-			return cached ?? fetch(event.request);
-		})
-	);
+	const isLocal = event.request.url.startsWith(BASE);
+	event.respondWith(isLocal ? networkFirst(event.request) : cacheFirst(event.request));
 });

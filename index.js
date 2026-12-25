@@ -1,6 +1,7 @@
 "use strict";
 
 import { drawText } from "https://cdn.jsdelivr.net/npm/canvas-txt@4.1.1/+esm";
+import { connect, disconnect, disconnectWhenIdle, restoreDevice } from "./src/connection.js";
 import { printCanvas } from "./src/printer.js";
 
 const $ = document.querySelector.bind(document);
@@ -165,74 +166,36 @@ document.addEventListener("DOMContentLoaded", function () {
 	$("#inputImage").addEventListener("change", () => updateCanvasImage(canvas));
 	$("#inputQR").addEventListener("input", () => updateCanvasQR(canvas));
 
-	// Cache the paired device so subsequent prints reconnect silently without
-	// showing the device picker again.
-	let cachedDevice = null;
-	let cachedChar = null;
+	restoreDevice();
+	window.addEventListener("pagehide", disconnect);
 
-	const SERVICE_UUID = "0000ff00-0000-1000-8000-00805f9b34fb";
-	const CHAR_UUID = "0000ff02-0000-1000-8000-00805f9b34fb";
-
-	const getCharacteristic = async () => {
-		if (!navigator.bluetooth) {
-			throw new Error(
-				"Web Bluetooth is not available in this browser. " +
-					"Use Chrome, Edge or Opera on macOS, Windows, Linux or Android — " +
-					"Safari and Firefox do not support it, and no browser on iOS does."
-			);
-		}
-
-		// Reuse existing connection if still live
-		if (cachedChar && cachedDevice?.gatt?.connected) {
-			return cachedChar;
-		}
-
-		// Device known but disconnected — try silent reconnect first
-		if (cachedDevice) {
-			try {
-				const server = await cachedDevice.gatt.connect();
-				const service = await server.getPrimaryService(SERVICE_UUID);
-				cachedChar = await service.getCharacteristic(CHAR_UUID);
-				return cachedChar;
-			} catch {
-				// Silent reconnect failed; fall through to show picker again
-				cachedDevice = null;
-				cachedChar = null;
-			}
-		}
-
-		// No device yet (or reconnect failed) — show the browser device picker
-		const device = await navigator.bluetooth.requestDevice({
-			acceptAllDevices: true,
-			optionalServices: [SERVICE_UUID],
-		});
-
-		// When the device disconnects, clear the characteristic so the next
-		// print attempt triggers a silent reconnect rather than failing silently.
-		device.addEventListener("gattserverdisconnected", () => {
-			cachedChar = null;
-		});
-
-		cachedDevice = device;
-		const server = await device.gatt.connect();
-		const service = await server.getPrimaryService(SERVICE_UUID);
-		cachedChar = await service.getCharacteristic(CHAR_UUID);
-		return cachedChar;
-	};
+	const button = $("button[type=submit]");
+	const buttonText = button.textContent;
 
 	$("form").addEventListener("submit", async (e) => {
 		e.preventDefault();
+		// Bluetooth operations must not overlap
+		if (button.disabled) return;
+		button.disabled = true;
+		bootstrap.Toast.getInstance($("#errorToast"))?.hide();
 		try {
-			const char = await getCharacteristic();
+			button.textContent = "Connecting…";
+			const char = await connect();
+			button.textContent = "Printing…";
 			await printCanvas(char, canvas);
+			disconnectWhenIdle();
 		} catch (err) {
+			disconnect();
 			handleError(err);
+		} finally {
+			button.textContent = buttonText;
+			button.disabled = false;
 		}
 	});
 
 	// Warn up front rather than letting the user discover it on submit.
 	if (!navigator.bluetooth) {
 		$("#unsupportedWarning").hidden = false;
-		$("button[type=submit]").disabled = true;
+		button.disabled = true;
 	}
 });
